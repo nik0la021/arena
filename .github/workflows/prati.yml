@@ -20,11 +20,13 @@ jobs:
     timeout-minutes: 15
     environment:
       name: github-pages
-      url: ${{ steps.objava.outputs.page_url }}
+      url: ${{ steps.objava.outputs.page_url || steps.objava2.outputs.page_url }}
     env:
       TZ: Europe/Zagreb
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: main # i ponovljeno pokretanje treba najnoviju povijest
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -34,6 +36,7 @@ jobs:
       - name: Provjeri kartu
         env:
           LOZINKA: ${{ secrets.LOZINKA }}
+          POKRETAC: ${{ secrets.POKRETAC }}
         # ispis ide u datoteku jer je dnevnik javnog repozitorija javan
         run: |
           python zakljucaj.py otkljucaj
@@ -50,4 +53,11 @@ jobs:
         with:
           path: stranica
       - id: objava
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub ponekad odmah nakon spremanja još ne vidi datoteku za objavu
+      - if: steps.objava.outcome == 'failure'
+        run: sleep 30
+      - id: objava2
+        if: steps.objava.outcome == 'failure'
         uses: actions/deploy-pages@v4

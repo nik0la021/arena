@@ -18,6 +18,7 @@ th:first-child, td:first-child { text-align: left; padding-left: 0 } th { font-s
 tfoot td { font-weight: 650; border: 0 } img { width: 100%; height: auto; border-radius: 8px } .staro { color: light-dark(#b42318, #ff9b8f); font-weight: 600 }
 form { display: grid; gap: 12px; max-width: 320px; margin: 15vh auto 0 } input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--tiho) }
 button { border: 0; background: light-dark(#1d4ed8, #8ab4ff); color: light-dark(#fff, #10131a); font-weight: 600; cursor: pointer } button:disabled { opacity: .6 }
+#pokretanje { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
 [hidden] { display: none !important }
 </style>
 </head>
@@ -32,6 +33,7 @@ button { border: 0; background: light-dark(#1d4ed8, #8ab4ff); color: light-dark(
 <main id="sadrzaj" hidden>
 <h1>Neno Ninčević i Hrvatske ruže, Arena Zagreb</h1>
 <p class="tiho" id="vrijeme"></p>
+<div id="pokretanje" hidden><button id="provjeri" type="button">Provjeri sada</button> <span id="stanje" class="tiho" role="status"></span></div>
 <dl>
 <div><dt>Zauzeto</dt><dd id="sivo"></dd></div>
 <div><dt>Slobodno</dt><dd id="slobodno"></dd></div>
@@ -61,14 +63,57 @@ async function otkljucaj(paket, lozinka) {
   const sadrzaj = await crypto.subtle.decrypt({ name: "AES-GCM", iv: paket.slice(16, 28) }, kljuc, paket.slice(28));
   return new Response(new Blob([sadrzaj]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
 }
+let lozinka, podaci;
+async function dohvati() {
+  // promjenjiva adresa zaobilazi staru kopiju na GitHubovim poslužiteljima
+  const odgovor = await fetch("podaci.enc?t=" + Date.now(), { cache: "no-store" });
+  if (!odgovor.ok) throw Error(odgovor.status);
+  return otkljucaj(await odgovor.arrayBuffer(), lozinka);
+}
+const cekaj = s => new Promise(r => setTimeout(r, s * 1000));
+async function github(put, tijelo) {
+  const { repo, token } = podaci.pokretac;
+  const o = await fetch(`https://api.github.com/repos/${repo}/actions/${put}`, {
+    method: tijelo ? "POST" : "GET", body: tijelo && JSON.stringify(tijelo), cache: "no-store",
+    headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10" } });
+  if ([401, 403, 404].includes(o.status)) throw Error("GitHub ne prihvaća token. Možda je istekao ili nema dozvolu Actions.");
+  if (!o.ok) throw Error("GitHub je javio grešku " + o.status + ".");
+  return o.json();
+}
+el("provjeri").addEventListener("click", async () => {
+  const stanje = t => el("stanje").textContent = t;
+  el("provjeri").disabled = true;
+  try {
+    stanje("Pokrećem…");
+    const prije = podaci.provjere.at(-1).vrijeme;
+    const { workflow_run_id: id } = await github("workflows/prati.yml/dispatches", { ref: "main" });
+    stanje("Provjera traje, obično minutu do dvije…");
+    let p, kraj = Date.now() + 15 * 60e3;
+    do {
+      if (Date.now() > kraj) throw Error("Predugo traje. Osvježi stranicu kasnije.");
+      await cekaj(8);
+      p = await github("runs/" + id);
+    } while (p.status !== "completed");
+    if (p.conclusion !== "success") throw Error("Provjera nije uspjela. Pogledaj Actions na GitHubu.");
+    for (let i = 0; i < 12; i++) {
+      const novi = await dohvati();
+      if (novi.provjere.at(-1).vrijeme !== prije) { prikazi(novi); stanje("Gotovo."); return; }
+      await cekaj(5);
+    }
+    throw Error("Provjera je gotova, ali stranica još nije osvježena. Učitaj je ponovno za koju minutu.");
+  } catch (e) {
+    stanje(e instanceof TypeError ? "Nema veze s GitHubom. Pokušaj ponovno." : e.message);
+  } finally {
+    el("provjeri").disabled = false;
+  }
+});
 el("prijava").addEventListener("submit", async dogadaj => {
   dogadaj.preventDefault();
   const gumb = dogadaj.target.querySelector("button");
   gumb.disabled = true; el("greska").textContent = "";
   try {
-    const odgovor = await fetch("podaci.enc", { cache: "no-store" });
-    if (!odgovor.ok) throw Error(odgovor.status);
-    prikazi(await otkljucaj(await odgovor.arrayBuffer(), el("lozinka").value));
+    lozinka = el("lozinka").value;
+    prikazi(await dohvati());
     el("prijava").hidden = true; el("sadrzaj").hidden = false;
   } catch (e) {
     el("greska").textContent = e.name === "OperationError" ? "Lozinka nije točna." : "Podaci se nisu učitali. Pokušaj ponovno za koju minutu.";
@@ -80,6 +125,10 @@ async function prikaziKartu(osnova64) {
   el("karta").src = el("veca").href = URL.createObjectURL(slika);
 }
 function prikazi(p) {
+  podaci = p;
+  el("pokretanje").hidden = !p.pokretac;
+  for (const id of ["dani", "kategorije", "ukupno"]) el(id).replaceChildren();
+  el("vrijeme").className = "tiho";
   const zadnja = p.provjere.at(-1), zbroj = (l, k) => l.reduce((a, q) => a + (q[k] || 0), 0);
   const kad = v => `${v.slice(8, 10)}.${v.slice(5, 7)}.${v.slice(0, 4)}. u ${v.slice(11, 16)}`;
   el("vrijeme").textContent = "Zadnja provjera " + kad(zadnja.vrijeme);

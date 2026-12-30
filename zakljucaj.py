@@ -50,6 +50,9 @@ def main():
         slika = io.BytesIO()
         Image.open(MAPA / "upad_karta.png").convert("RGB").save(slika, "WEBP", quality=80)
         podaci = json.loads((MAPA / "podaci.json").read_text(encoding="utf-8"))
+        # token za gumb "Provjeri sada" vidi samo tko zna lozinku
+        if os.getenv("POKRETAC"):
+            podaci["pokretac"] = {"token": os.environ["POKRETAC"].strip(), "repo": os.environ["GITHUB_REPOSITORY"]}
         podaci["karta"] = base64.b64encode(slika.getvalue()).decode()
         (MAPA / "stranica" / "podaci.enc").write_bytes(sifriraj(json.dumps(podaci).encode(), lozinka))
         zakljucana.write_bytes(sifriraj(povijest.read_bytes(), lozinka))
