@@ -1,0 +1,7 @@
+# nešifrirani podaci ne smiju u javni repozitorij
+upad_povijest*.json
+podaci.json
+upad_karta.png
+ispis.txt
+stranica/podaci.enc
+__pycache__/

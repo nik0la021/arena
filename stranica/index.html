@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Praćenje prodaje</title>
+<style>
+:root { color-scheme: light dark; --crta: light-dark(#d9d9de, #3a3a40); --tiho: light-dark(#5d5d66, #a5a5b0) }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; background: light-dark(#fff, #161618); color: light-dark(#18181b, #f2f2f4) }
+h1 { font-size: 1.4rem; line-height: 1.25; margin: 0 } h2 { font-size: 1.05rem; margin: 32px 0 8px }
+p { margin: 4px 0 } .tiho { color: var(--tiho); font-size: .9rem }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; margin: 24px 0 0 }
+dt { color: var(--tiho); font-size: .9rem } dd { margin: 0; font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums }
+.okvir { overflow-x: auto } table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+th, td { text-align: right; padding: 8px 0 8px 10px; border-bottom: 1px solid var(--crta); white-space: nowrap }
+th:first-child, td:first-child { text-align: left; padding-left: 0 } th { font-size: .85rem; color: var(--tiho); font-weight: 500 }
+tfoot td { font-weight: 650; border: 0 } img { width: 100%; height: auto; border-radius: 8px } .staro { color: light-dark(#b42318, #ff9b8f); font-weight: 600 }
+form { display: grid; gap: 12px; max-width: 320px; margin: 15vh auto 0 } input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--tiho) }
+button { border: 0; background: light-dark(#1d4ed8, #8ab4ff); color: light-dark(#fff, #10131a); font-weight: 600; cursor: pointer } button:disabled { opacity: .6 }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<form id="prijava">
+<h1>Praćenje prodaje</h1>
+<label for="lozinka">Lozinka</label>
+<input id="lozinka" type="password" autocomplete="current-password" required autofocus>
+<button>Otvori</button>
+<p id="greska" class="staro" role="alert"></p>
+</form>
+<main id="sadrzaj" hidden>
+<h1>Neno Ninčević i Hrvatske ruže, Arena Zagreb</h1>
+<p class="tiho" id="vrijeme"></p>
+<dl>
+<div><dt>Zauzeto</dt><dd id="sivo"></dd></div>
+<div><dt>Slobodno</dt><dd id="slobodno"></dd></div>
+<div><dt>Vrijednost zauzetih</dt><dd id="vrijednost"></dd></div>
+<div><dt>Od početka praćenja</dt><dd id="pomak"></dd></div>
+</dl>
+<h2>Po danima</h2>
+<div class="okvir"><table><thead><tr><th>Dan</th><th>Zauzeto</th><th>Vraćeno</th><th>Zarada</th><th>Ukupno</th></tr></thead><tbody id="dani"></tbody></table></div>
+<h2>Po kategorijama</h2>
+<div class="okvir"><table><thead><tr><th>Kategorija</th><th>Cijena</th><th>Zauzeto</th><th>Vrijednost</th></tr></thead><tbody id="kategorije"></tbody><tfoot id="ukupno"></tfoot></table></div>
+<p class="tiho">Neslužbena procjena s javne karte sjedala. Zauzeto mjesto može biti i rezervirano ili u košarici, a ne prodano. Naknada nije uračunata. Fan Pit i VIP Salon ne vide se na karti.</p>
+<h2>Karta</h2>
+<p class="tiho">Crveno je zauzeto, a zeleno vraćeno u prodaju od prethodne provjere.</p>
+<a id="veca"><img id="karta" alt="Karta sjedala s označenim promjenama"></a>
+</main>
+<script>
+const broj = n => n.toLocaleString("hr-HR"), eur = n => broj(Math.round(n)) + " €";
+const el = id => document.getElementById(id);
+function red(tijelo, celije) {
+  const tr = tijelo.insertRow();
+  for (const c of celije) tr.insertCell().textContent = c;
+}
+async function otkljucaj(paket, lozinka) {
+  const osnova = await crypto.subtle.importKey("raw", new TextEncoder().encode(lozinka), "PBKDF2", false, ["deriveKey"]);
+  const kljuc = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: paket.slice(0, 16), iterations: 600000 },
+    osnova, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const sadrzaj = await crypto.subtle.decrypt({ name: "AES-GCM", iv: paket.slice(16, 28) }, kljuc, paket.slice(28));
+  return new Response(new Blob([sadrzaj]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+}
+el("prijava").addEventListener("submit", async dogadaj => {
+  dogadaj.preventDefault();
+  const gumb = dogadaj.target.querySelector("button");
+  gumb.disabled = true; el("greska").textContent = "";
+  try {
+    const odgovor = await fetch("podaci.enc", { cache: "no-store" });
+    if (!odgovor.ok) throw Error(odgovor.status);
+    prikazi(await otkljucaj(await odgovor.arrayBuffer(), el("lozinka").value));
+    el("prijava").hidden = true; el("sadrzaj").hidden = false;
+  } catch (e) {
+    el("greska").textContent = e.name === "OperationError" ? "Lozinka nije točna." : "Podaci se nisu učitali. Pokušaj ponovno za koju minutu.";
+  }
+  gumb.disabled = false;
+});
+async function prikaziKartu(osnova64) {
+  const slika = await (await fetch("data:image/webp;base64," + osnova64)).blob();
+  el("karta").src = el("veca").href = URL.createObjectURL(slika);
+}
+function prikazi(p) {
+  const zadnja = p.provjere.at(-1), zbroj = (l, k) => l.reduce((a, q) => a + (q[k] || 0), 0);
+  const kad = v => `${v.slice(8, 10)}.${v.slice(5, 7)}.${v.slice(0, 4)}. u ${v.slice(11, 16)}`;
+  el("vrijeme").textContent = "Zadnja provjera " + kad(zadnja.vrijeme);
+  // provjera je svakih 6 sati, dulja stanka znači da automatika ne radi
+  if (Date.now() - new Date(zadnja.vrijeme) > 14 * 36e5) {
+    el("vrijeme").textContent += ". Podaci kasne, automatska provjera možda ne radi.";
+    el("vrijeme").className = "staro";
+  }
+  const gore = zadnja.gore || { sivo: 0, slobodno: 0 };
+  el("sivo").textContent = broj(zadnja.sivo + gore.sivo);
+  el("slobodno").textContent = broj(zadnja.slobodno + gore.slobodno);
+  const s = p.kategorije.filter(k => k.zauzeto != null), ukupno = s.reduce((a, k) => a + k.zauzeto * k.cijena, 0);
+  el("vrijednost").textContent = p.kategorije.length ? eur(ukupno) : "nema cijena";
+  el("pomak").textContent = eur(zbroj(p.provjere, "zarada"));
+  const dani = Map.groupBy ? Map.groupBy(p.provjere, q => q.vrijeme.slice(0, 10)) : p.provjere.reduce((m, q) => { const d = q.vrijeme.slice(0, 10); return m.set(d, [...(m.get(d) || []), q]); }, new Map());
+  for (const [dan, l] of [...dani].reverse())
+    red(el("dani"), [`${dan.slice(8)}.${dan.slice(5, 7)}.`, broj(zbroj(l, "prodano")), broj(zbroj(l, "oslobodeno")), eur(zbroj(l, "zarada")), broj(l.at(-1).sivo + (l.at(-1).gore?.sivo || 0))]);
+  for (const k of p.kategorije)
+    red(el("kategorije"), [k.naziv, broj(k.cijena) + " €", k.zauzeto == null ? (["Fan Pit", "VIP Salon"].includes(k.naziv) ? "ne vidi se" : "0") : broj(k.zauzeto), k.zauzeto == null ? "–" : eur(k.zauzeto * k.cijena)]);
+  red(el("ukupno"), ["Ukupno", "", broj(s.reduce((a, k) => a + k.zauzeto, 0)), eur(ukupno)]);
+  prikaziKartu(p.karta);
+}
+</script>
+</body>
+</html>

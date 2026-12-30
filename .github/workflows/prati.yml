@@ -1,0 +1,53 @@
+name: Prati prodaju
+
+on:
+  schedule:
+    - cron: "15 */6 * * *" # 0:15, 6:15, 12:15 i 18:15
+      timezone: "Europe/Zagreb"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: prati
+
+jobs:
+  prati:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.objava.outputs.page_url }}
+    env:
+      TZ: Europe/Zagreb
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: |
+          pip install playwright numpy scipy pillow cryptography
+          playwright install --with-deps --only-shell chromium
+      - name: Provjeri kartu
+        env:
+          LOZINKA: ${{ secrets.LOZINKA }}
+        # ispis ide u datoteku jer je dnevnik javnog repozitorija javan
+        run: |
+          python zakljucaj.py otkljucaj
+          python upad_pratitelj.py > ispis.txt
+          python zakljucaj.py zakljucaj
+      - name: Spremi povijest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add povijest.enc
+          git commit -m "Nova provjera"
+          git push
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: stranica
+      - id: objava
+        uses: actions/deploy-pages@v4
