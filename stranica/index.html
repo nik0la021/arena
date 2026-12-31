@@ -67,7 +67,6 @@ button:active { transform: scale(.96) } button:disabled { opacity: .6; cursor: d
 <dl>
 <div class="red"><dt>Slobodno</dt><dd id="slobodno"></dd></div>
 <div class="red"><dt>Vrijednost zauzetih</dt><dd id="vrijednost"></dd></div>
-<div class="red"><dt>Zarada od početka praćenja</dt><dd id="pomak"></dd></div>
 </dl>
 </section>
 <h2>Po danima</h2>
@@ -178,7 +177,6 @@ function prikazi(p) {
   el("od").textContent = `${(100 * sivo / (sivo + slobodno)).toLocaleString("hr-HR", { maximumFractionDigits: 1 })} % od ${broj(sivo + slobodno)} mjesta na karti`;
   const ukupno = p.kategorije.reduce((a, k) => a + (k.zauzeto || 0) * k.cijena, 0);
   el("vrijednost").textContent = p.kategorije.length ? eur(ukupno) : "Nema cijena";
-  el("pomak").textContent = eur(zbroj(p.provjere, "zarada"));
   const dani = new Map();
   for (const q of p.provjere) dani.set(q.vrijeme.slice(0, 10), [...(dani.get(q.vrijeme.slice(0, 10)) || []), q]);
   const crtajDane = koliko => {
