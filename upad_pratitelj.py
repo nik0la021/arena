@@ -46,6 +46,14 @@ ISKLJUCENO = [
 LOZE = [(0.1411, 0.1758), (0.1840, 0.1758), (0.2036, 0.1879), (0.1597, 0.2374), (0.1579, 0.3137), (0.1576, 0.6382), (0.1586, 0.7193), (0.1633, 0.7593), (0.2054, 0.7991), (0.2590, 0.8423), (0.3126, 0.8824), (0.3055, 0.8937), (0.0982, 0.8937), (0.0982, 0.2326)]
 STOLICA_ZA_STOLOM = 8  # cijena VIP stola na Upadu je po osobi
 
+# natpisi salona prekrivaju rubna sjedala, pa ih karta ne iscrtava
+BEZ_NATPISA = """for (const c of [CanvasRenderingContext2D, OffscreenCanvasRenderingContext2D])
+    for (const f of ["fillText", "strokeText"]) {
+        const crtaj = c.prototype[f];
+        c.prototype[f] = function (tekst, ...ostalo) {
+            if (!/VIP Salon/.test(tekst)) return crtaj.call(this, tekst, ...ostalo);
+        };
+    }"""
 
 def gornji_prsten(rgb):
     """Najveća svijetla cjelina je prsten sektora 301-318, crna crta ga dijeli od ostatka.
@@ -124,6 +132,7 @@ def slikaj():
             browser = p.chromium.launch(channel="msedge")
         try:
             page = browser.new_page(viewport={"width": 1920, "height": 992})
+            page.add_init_script(BEZ_NATPISA)
             page.goto(URL, wait_until="domcontentloaded", timeout=60_000)
             karta = page.locator("main iframe").first
             karta.wait_for(timeout=60_000)
