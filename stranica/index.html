@@ -24,6 +24,10 @@ p, ul, dl, dd { margin: 0; padding: 0 } .tiho { color: var(--tiho) } .sitno { fo
 .sazetak { margin-top: 24px; padding: 20px 16px 0 } .sazetak > strong { display: block; font-size: 2.75rem; line-height: 1.1; letter-spacing: -.02em; margin: 4px 0 }
 progress { appearance: none; display: block; width: 100%; height: 8px; margin: 16px 0 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--ispuna) }
 progress::-webkit-progress-bar { background: none } progress::-webkit-progress-value { background: var(--plava) } progress::-moz-progress-bar { background: var(--plava) }
+.graf { padding: 20px 16px 12px; margin-bottom: 16px } .graf > strong { display: block; font-size: 1.75rem; letter-spacing: -.02em; margin: 2px 0 }
+#danGrafa { min-height: 2.6em }
+#graf { display: block; width: 100%; height: 190px; margin-top: 12px; touch-action: pan-y } #graf text { font-size: .75rem; fill: var(--tiho); font-variant-numeric: tabular-nums } #graf .mreza { stroke: var(--crta) }
+#graf .stupac { fill: var(--plava) } #graf .uTijeku { opacity: .45 } #graf .prosjek { stroke: var(--oznaka); stroke-width: 2; stroke-dasharray: 5 4 } #graf .meta { fill: transparent } #graf .meta.odabran { fill: var(--ispuna) }
 .sazetak dl { margin-top: 16px; border-top: 1px solid var(--crta) }
 strong, dd, .red { font-variant-numeric: tabular-nums }
 .red { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 44px; padding: 11px 16px 11px 0; margin-left: 16px; list-style: none }
@@ -70,6 +74,12 @@ button:active { transform: scale(.96) } button:disabled { opacity: .6; cursor: d
 </dl>
 </section>
 <h2>Po danima</h2>
+<section class="ploha graf">
+<p class="tiho">Prosječno dnevno</p>
+<strong id="prosjek"></strong>
+<p class="tiho sitno" id="danGrafa" role="status"></p>
+<svg id="graf" role="img" aria-label="Zauzeta mjesta umanjena za vraćena, po danima, s crtom prosjeka"></svg>
+</section>
 <div class="ploha"><ul id="dani"></ul><button id="svi" type="button" class="obican" hidden>Prikaži sve dane</button></div>
 <h2>Po kategorijama</h2>
 <ul class="ploha" id="kategorije"></ul>
@@ -100,12 +110,49 @@ async function otkljucaj(paket, lozinka) {
   const sadrzaj = await crypto.subtle.decrypt({ name: "AES-GCM", iv: paket.slice(16, 28) }, kljuc, paket.slice(28));
   return new Response(new Blob([sadrzaj]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
 }
-let lozinka, podaci;
+let lozinka, podaci, promatrac;
 async function dohvati() {
   // promjenjiva adresa zaobilazi staru kopiju na GitHubovim poslužiteljima
   const odgovor = await fetch("podaci.enc?t=" + Date.now(), { cache: "no-store" });
   if (!odgovor.ok) throw Error(odgovor.status);
   return otkljucaj(await odgovor.arrayBuffer(), lozinka);
+}
+// dani su [{ ime, neto, uTijeku }], najviše 30
+function crtajGraf(dani, prosjek) {
+  const g = el("graf"), sirina = g.clientWidth, visina = 190, lijevo = 42, vrh = 14, dno = visina - 24;
+  if (!sirina) return;
+  g.replaceChildren();
+  g.setAttribute("viewBox", `0 0 ${sirina} ${visina}`);
+  const dodaj = (vrsta, svojstva, tekst) => {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", vrsta);
+    for (const k in svojstva) e.setAttribute(k, svojstva[k]);
+    if (tekst != null) e.textContent = tekst;
+    return g.appendChild(e);
+  };
+  const vrijednosti = [0, prosjek ?? 0, ...dani.map(d => d.neto)], raspon = Math.max(...vrijednosti) - Math.min(...vrijednosti);
+  const red = 10 ** Math.floor(Math.log10(Math.max(raspon, 4) / 4)), korak = Math.max(1, [1, 2, 5, 10].find(k => k * red * 4 >= raspon) * red || red);
+  const gornja = Math.ceil(Math.max(...vrijednosti, korak) / korak) * korak, donja = Math.floor(Math.min(...vrijednosti) / korak) * korak;
+  const y = v => vrh + (gornja - v) / (gornja - donja) * (dno - vrh);
+  for (let v = donja; v <= gornja; v += korak) {
+    dodaj("line", { class: "mreza", x1: lijevo, x2: sirina, y1: y(v), y2: y(v) });
+    dodaj("text", { x: lijevo - 8, y: y(v) + 4, "text-anchor": "end" }, broj(v));
+  }
+  const mjesto = (sirina - lijevo) / Math.max(7, dani.length), debljina = Math.min(24, mjesto - 2);
+  const oznake = dani.length < 8 ? dani.map((_, i) => i) : [0, Math.floor((dani.length - 1) / 2), dani.length - 1];
+  dani.forEach((d, i) => {
+    const x = lijevo + mjesto * i + (mjesto - debljina) / 2, h = Math.abs(y(d.neto) - y(0)), rub = Math.min(4, h, debljina / 2), smjer = d.neto < 0 ? 1 : -1;
+    const meta = dodaj("rect", { class: "meta", x: lijevo + mjesto * i, y: vrh, width: mjesto, height: dno - vrh, rx: 4 });
+    // zaobljen je samo kraj stupca, uz nulu je ravan
+    if (h) dodaj("path", { class: "stupac" + (d.uTijeku ? " uTijeku" : ""), "pointer-events": "none",
+      d: `M${x} ${y(0)}v${smjer * (h - rub)}q0 ${smjer * rub} ${rub} ${smjer * rub}h${debljina - 2 * rub}q${rub} 0 ${rub} ${-smjer * rub}v${-smjer * (h - rub)}z` });
+    if (oznake.includes(i)) dodaj("text", { x: x + debljina / 2, y: visina - 6, "text-anchor": i && i === dani.length - 1 && dani.length > 7 ? "end" : "middle" }, d.kratko);
+    const odaberi = () => {
+      g.querySelector(".odabran")?.classList.remove("odabran"); meta.classList.add("odabran");
+      el("danGrafa").textContent = `${d.ime}: ${broj(d.neto)}${d.uTijeku ? ", dan još traje" : ""}`;
+    };
+    meta.addEventListener("pointerenter", odaberi); meta.addEventListener("click", odaberi);
+  });
+  if (prosjek != null) dodaj("line", { class: "prosjek", x1: lijevo, x2: sirina, y1: y(prosjek), y2: y(prosjek), "pointer-events": "none" });
 }
 const cekaj = s => new Promise(r => setTimeout(r, s * 1000));
 async function github(put, tijelo) {
@@ -188,6 +235,18 @@ function prikazi(p) {
     el("svi").hidden = dani.size <= koliko;
   };
   crtajDane(14);
+  // dan bez provjere vrijedi 0, njegove promjene vidi sljedeća provjera
+  const poDanu = [];
+  for (let d = new Date([...dani.keys()][0] + "T12:00"); dan(d) <= zadnja.vrijeme.slice(0, 10); d.setDate(d.getDate() + 1)) {
+    const l = dani.get(dan(d)) || [];
+    poDanu.push({ ime: ime(dan(d)), kratko: `${d.getDate()}.${d.getMonth() + 1}.`, neto: zbroj(l, "prodano") - zbroj(l, "oslobodeno"), uTijeku: dan(d) === danas });
+  }
+  const gotovi = poDanu.filter(d => !d.uTijeku), prosjek = gotovi.length ? zbroj(gotovi, "neto") / gotovi.length : null;
+  el("prosjek").textContent = prosjek == null ? "Od sutra" : `${prosjek.toLocaleString("hr-HR", { maximumFractionDigits: 1 })} mjesta`;
+  el("danGrafa").textContent = "Zauzeto minus vraćeno. Današnji dan ne ulazi u prosjek.";
+  promatrac?.disconnect();
+  promatrac = new ResizeObserver(() => crtajGraf(poDanu.slice(-30), prosjek));
+  promatrac.observe(el("graf"));
   el("svi").onclick = () => crtajDane(Infinity);
   el("kategorije").replaceChildren();
   for (const k of p.kategorije)
