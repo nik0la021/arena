@@ -1,7 +1,7 @@
 name: Prati prodaju
 on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write
 jobs:
   proba:
     runs-on: ubuntu-latest
@@ -15,8 +15,7 @@ jobs:
           pip install -q playwright numpy scipy pillow
           playwright install --with-deps --only-shell chromium > /dev/null
           python upad_pratitelj.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: proba
-          path: upad_karta.png
-          retention-days: 1
+      - run: |
+          python -c "from PIL import Image; Image.open('upad_karta.png').save('proba.webp', lossless=True)"
+          git config user.name proba; git config user.email proba@users.noreply.github.com
+          git add -f proba.webp; git commit -qm "Slika probe"; git push -q
