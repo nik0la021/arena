@@ -88,7 +88,7 @@ button:active { transform: scale(.96) } button:disabled { opacity: .6; cursor: d
 <div class="ploha"><a id="veca"><img id="karta" alt="Karta sjedala s označenim promjenama"></a><p class="legenda"><span>Zauzeto</span><span>Vraćeno u prodaju</span></p></div>
 <p class="biljeska">Označene su promjene od prethodne provjere. Dodirni kartu za punu veličinu.</p>
 </main>
-<div id="traka" class="staklo" hidden><span id="stanje" role="status"></span><button id="provjeri" type="button" class="glavni">Provjeri</button></div>
+<div id="traka" class="staklo" hidden><span id="stanje" role="status"></span><button id="provjeri" type="button" class="glavni" disabled>Provjeri</button></div>
 <script>
 const broj = n => n.toLocaleString("hr-HR"), eur = n => broj(Math.round(n)) + " €";
 const el = id => document.getElementById(id);
@@ -164,11 +164,27 @@ async function github(put, tijelo) {
   if (!o.ok) throw Error("GitHub je javio grešku " + o.status + ".");
   return o.json();
 }
+// GitHub pamti zadnje pokretanje, pa stanka od sat vremena vrijedi na svim uređajima
+let otkljucavanje;
+async function stanka() {
+  const { workflow_runs: [zadnje] } = await github("workflows/prati.yml/runs?event=workflow_dispatch&per_page=1");
+  const neuspjelo = zadnje?.status === "completed" && zadnje.conclusion !== "success";
+  const kraj = zadnje && !neuspjelo ? Date.parse(zadnje.created_at) + 36e5 : 0;
+  const traje = kraj > Date.now();
+  clearTimeout(otkljucavanje);
+  if (traje) otkljucavanje = setTimeout(otkljucajGumb, kraj - Date.now());
+  el("provjeri").disabled = traje;
+  el("provjeri").textContent = traje ? "Od " + new Date(kraj).toLocaleTimeString("hr-HR", { hour: "2-digit", minute: "2-digit" }) : "Provjeri";
+  return traje;
+}
+function otkljucajGumb() { el("provjeri").disabled = false; el("provjeri").textContent = "Provjeri"; }
 el("provjeri").addEventListener("click", async () => {
   const stanje = t => el("stanje").textContent = t;
   el("provjeri").disabled = true;
   try {
     stanje("Pokrećem…");
+    if (await stanka()) throw Error("Provjera je već pokrenuta u zadnjih sat vremena.");
+    el("provjeri").disabled = true;
     const prije = podaci.provjere.at(-1).vrijeme;
     const { workflow_run_id: id } = await github("workflows/prati.yml/dispatches", { ref: "main" });
     stanje("Provjeravam, oko minutu…");
@@ -188,7 +204,7 @@ el("provjeri").addEventListener("click", async () => {
   } catch (e) {
     stanje(e instanceof TypeError ? "Nema veze s GitHubom. Pokušaj ponovno." : e.message);
   } finally {
-    el("provjeri").disabled = false;
+    await stanka().catch(otkljucajGumb);
   }
 });
 el("prijava").addEventListener("submit", async dogadaj => {
@@ -199,6 +215,7 @@ el("prijava").addEventListener("submit", async dogadaj => {
     lozinka = el("lozinka").value;
     prikazi(await dohvati());
     el("prijava").hidden = true; el("sadrzaj").hidden = false; el("traka").hidden = !podaci.pokretac;
+    if (podaci.pokretac) await stanka().catch(otkljucajGumb);
   } catch (e) {
     el("greska").textContent = e.name === "OperationError" ? "Lozinka nije točna." : "Podaci se nisu učitali. Pokušaj ponovno za koju minutu.";
   }
